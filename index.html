@@ -614,6 +614,19 @@
 
       /* Simplify mob nav */
     }
+    .search-overlay:not(.active) { visibility:hidden }
+    .search-input { padding-right:68px }
+    .close-search { border:0; border-radius:50%; background:#181921; color:white; width:42px; height:42px; right:12px }
+    .card img[hidden] { display:none }
+    .card.no-cover { background:linear-gradient(145deg,#463e55,#1c1924) }
+    .card.no-cover::before { content:'FILM'; position:absolute; top:14%; left:12%; letter-spacing:.28em; color:#dfd5e9; font-size:.72rem }
+    .no-cover .card-overlay,.card:focus-within .card-overlay,#searchResults .card-overlay { opacity:1 }
+    .card:focus-visible,.close-search:focus-visible,.card-action:focus-visible { outline:3px solid #ffd39c; outline-offset:-4px }
+    #searchResults { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(155px,100%),1fr)); width:min(1120px,100%); margin:auto; gap:16px; overflow:visible; padding:12px 0 36px }
+    #searchResults .card { min-width:0; width:100% }
+    #searchResults .card:hover { transform:translateY(-4px) }
+    @media(max-width:520px){.search-overlay{padding:14px}.search-input-container{margin-top:8px}#searchResults{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.search-input{font-size:1.1rem}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
   </style>
 </head>
 
@@ -818,7 +831,7 @@
       } catch (e) {
         console.error('FlixOrbit API error:', e);
         showToast('Unable to load movie data');
-        return { results: [] };
+        return { results: [], unavailable: true };
       }
     }
 
@@ -830,7 +843,9 @@
       div.setAttribute('aria-label', 'Open ' + (movie.title || 'movie'));
 
       const img = document.createElement('img');
-      img.src = movie.poster_path ? IMG_URL + movie.poster_path : 'https://via.placeholder.com/200x300';
+      img.onerror = () => { img.hidden = true; div.classList.add('no-cover'); };
+      if (movie.poster_path) img.src = IMG_URL + movie.poster_path;
+      else img.onerror();
       img.alt = movie.title || 'Movie poster';
       img.loading = 'lazy';
 
@@ -854,11 +869,12 @@
         toggleWatchlist({ id: movie.id, title: movie.title, poster_path: movie.poster_path });
       });
 
+      if (movie.vote_average > 0) year.textContent += ' · ★ ' + movie.vote_average.toFixed(1);
       overlay.append(title, year);
       div.append(img, overlay, action);
       div.addEventListener('click', () => openModal(movie.id));
       div.addEventListener('keydown', event => {
-        if (event.key === 'Enter' || event.key === ' ') {
+        if (event.target === div && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault();
           openModal(movie.id);
         }
@@ -909,6 +925,12 @@
           document.getElementById('heroInfoBtn').onclick = () => openModal(heroMovie.id);
           document.getElementById('heroBtn').onclick = () => openModal(heroMovie.id);
         }
+      }
+
+      if (!trending.results?.length) {
+        document.getElementById('hero').classList.remove('skeleton');
+        document.getElementById('heroTitle').textContent = 'Trending films unavailable';
+        document.getElementById('heroDesc').textContent = 'Try searching for a title or reload to reconnect.';
       }
 
       // 2. Populate Rows (Clear skeletons first)
@@ -1061,7 +1083,7 @@
         if (year.value) params.set('primary_release_year', year.value);
         const res = await fetchData('/search/movie?' + params).catch(() => null);
         if (id !== revision) return;
-        if (!Array.isArray(res?.results)) { count.textContent = 'Search unavailable. Edit your query to retry.'; return; }
+        if (res?.unavailable || !Array.isArray(res?.results)) { count.textContent = 'Search unavailable. Edit your query to retry.'; return; }
         films = res.results;
         order.disabled = false;
         showFilms();
