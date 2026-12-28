@@ -1,5 +1,11 @@
 # 🎬 FlixOrbit
 
+## Find a particular release
+
+Open search, type at least two characters and optionally enter the original release year. Try **Dune** with 1984 and 2021. The year filter runs on TMDB. Rating and date sorts work on the first returned page and reuse the current response. Switching back to relevance restores provider order.
+
+For a regression check, change titles rapidly on a throttled connection. Only the newest query should populate the grid. Client-side TMDB configuration is visible to browsers. Use a restricted backend proxy for private credentials.
+
 FlixOrbit is a lightweight, frontend-only movie discovery web app built using plain HTML, CSS, and JavaScript.  
 It uses the TMDB API to let users explore popular movies, view detailed information, watch trailers, browse cast, and check OTT availability — all in a clean dark-themed UI.
 

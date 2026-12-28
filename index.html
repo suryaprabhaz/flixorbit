@@ -624,8 +624,15 @@
   <!-- Search Overlay -->
   <div class="search-overlay" id="searchOverlay">
     <div class="search-input-container">
-      <input type="text" class="search-input" id="searchInput" placeholder="Search movies, tv shows, people...">
-      <div class="close-search" onclick="toggleSearch()">✕</div>
+      <input type="text" class="search-input" id="searchInput" aria-label="Movie title" placeholder="Search movies…">
+      <button class="close-search" aria-label="Close search" onclick="toggleSearch()">✕</button>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:16px;margin:18px auto">
+      <label>Release year <input type="number" min="1880" max="2100" placeholder="Any" id="releaseYear" style="background:#20212a;color:white;border:1px solid #737482;border-radius:8px;padding:10px;width:7em"></label>
+      <select aria-label="Order results" id="movieOrder" style="background:#20212a;color:white;border-radius:8px;padding:10px">
+        <option value="relevance">Relevance</option><option value="rating">Top rated first</option><option value="recent">Newest first</option>
+      </select>
+      <span role="status" id="filmCount">Enter two or more characters</span>
     </div>
     <div id="searchResults" class="movie-row" style="flex-wrap: wrap; justify-content: center; padding-top: 40px;">
     </div>
@@ -1027,25 +1034,42 @@
       if (overlay.classList.contains('active')) document.getElementById('searchInput').focus();
     }
 
-    let searchTimeout;
-    document.getElementById('searchInput').addEventListener('input', (e) => {
+    let searchTimeout, revision = 0, films = [];
+    const order = document.getElementById('movieOrder');
+    const year = document.getElementById('releaseYear');
+    const count = document.getElementById('filmCount');
+    const grid = document.getElementById('searchResults');
+    function showFilms() {
+      const rows = films.slice();
+      if (order.value === 'rating') rows.sort((a,b) => b.vote_average - a.vote_average);
+      if (order.value === 'recent') rows.sort((a,b) => (b.release_date || '').localeCompare(a.release_date || ''));
+      grid.replaceChildren(...rows.map(createCard));
+      count.textContent = rows.length ? rows.length + ' on this page' : 'No matches. Try a different year or title.';
+    }
+    function searchFilms() {
+      const id = ++revision;
       clearTimeout(searchTimeout);
-      const query = e.target.value.trim();
-
-      if (query.length < 2) {
-        document.getElementById('searchResults').innerHTML = '';
-        return;
-      }
-
+      const query = document.getElementById('searchInput').value.trim();
+      grid.replaceChildren();
+      films = [];
+      order.disabled = true;
+      if (!year.validity.valid) { count.textContent = 'Use a year from 1880 to 2100'; return; }
+      if (query.length < 2) { count.textContent = 'Enter two or more characters'; return; }
+      count.textContent = 'Searching…';
       searchTimeout = setTimeout(async () => {
-        const res = await fetchData(`/search/movie?query=${encodeURIComponent(query)}&page=1`);
-        const container = document.getElementById('searchResults');
-        container.innerHTML = '';
-        if (res.results) {
-          res.results.forEach(m => container.appendChild(createCard(m)));
-        }
-      }, 500);
-    });
+        const params = new URLSearchParams({ query, page: '1' });
+        if (year.value) params.set('primary_release_year', year.value);
+        const res = await fetchData('/search/movie?' + params).catch(() => null);
+        if (id !== revision) return;
+        if (!Array.isArray(res?.results)) { count.textContent = 'Search unavailable. Edit your query to retry.'; return; }
+        films = res.results;
+        order.disabled = false;
+        showFilms();
+      }, 320);
+    }
+    order.onchange = showFilms;
+    year.oninput = searchFilms;
+    document.getElementById('searchInput').oninput = searchFilms;
 
     init();
   </script>
