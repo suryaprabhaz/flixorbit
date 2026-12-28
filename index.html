@@ -24,7 +24,7 @@
 
     * {
       box-sizing: border-box;
-      outline: none;
+
       -webkit-tap-highlight-color: transparent;
     }
 
@@ -614,6 +614,8 @@
 
       /* Simplify mob nav */
     }
+    :focus-visible { outline: 3px solid #ffc86a; outline-offset:3px }
+    button:disabled { opacity:.65; cursor:default }
     .search-overlay:not(.active) { visibility:hidden }
     .search-input { padding-right:68px }
     .close-search { border:0; border-radius:50%; background:#181921; color:white; width:42px; height:42px; right:12px }
@@ -663,9 +665,7 @@
       </div>
     </div>
     <div class="nav-right">
-      <button class="icon-btn" onclick="toggleSearch()">🔍</button>
-      <img src="https://wallpapers.com/images/hd/netflix-profile-pictures-1000-x-1000-qo9h82134t9nv0j0.jpg"
-        style="width:32px; height:32px; border-radius:4px; cursor:pointer;">
+      <button id="open-search" class="icon-btn" aria-label="Search movies" onclick="toggleSearch()">🔍</button>
     </div>
   </header>
 
@@ -675,7 +675,7 @@
       <h1 class="hero-title" id="heroTitle"></h1>
       <p class="hero-desc" id="heroDesc"></p>
       <div id="heroButtons" class="hidden">
-        <button class="btn btn-primary" id="heroBtn">▶ Play Trailer</button>
+        <button class="btn btn-primary" id="heroBtn">Add to My List</button>
         <button class="btn btn-secondary" id="heroInfoBtn">ⓘ More Info</button>
       </div>
     </div>
@@ -720,9 +720,9 @@
   </div>
 
   <!-- Modal -->
-  <div class="modal-backdrop" id="modal">
+  <div class="modal-backdrop" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-content">
-      <div class="close-modal" onclick="closeModal()">✕</div>
+      <button class="close-modal" aria-label="Close details" onclick="closeModal()">✕</button>
       <div class="modal-hero skeleton" id="modalHero"></div>
       <div class="modal-body">
         <h1 class="modal-title" id="modalTitle">Loading...</h1>
@@ -755,7 +755,11 @@
     const BACKDROP_URL = "https://image.tmdb.org/t/p/original";
 
     // State
-    let watchlist = JSON.parse(localStorage.getItem('watchlist')) || [];
+    let watchlist = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem('watchlist') || '[]');
+      if (Array.isArray(saved)) watchlist = saved.filter(m => Number.isSafeInteger(m?.id));
+    } catch { /* In-memory list remains available. */ }
 
     // Header Scroll
     const header = document.getElementById('header');
@@ -786,7 +790,10 @@
         watchlist.push(movie);
         showToast("Added to Watchlist");
       }
-      localStorage.setItem('watchlist', JSON.stringify(watchlist));
+      try { localStorage.setItem('watchlist', JSON.stringify(watchlist)); }
+      catch { showToast('Changes kept for this visit only.'); }
+      const heroButton = document.getElementById('heroBtn');
+      if (heroButton.dataset.movieId === String(movie.id)) heroButton.textContent = idx < 0 ? 'Remove from My List' : 'Add to My List';
       renderWatchlist();
 
       // Update modal button state if open
@@ -824,7 +831,7 @@
       try {
         const separator = endpoint.includes('?') ? '&' : '?';
         const res = await fetch(BASE_URL + endpoint + separator + 'api_key=' + API_KEY, {
-          headers: { Accept: 'application/json' }
+          signal: AbortSignal.timeout(12000), headers: { Accept: 'application/json' }
         });
         if (!res.ok) throw new Error('TMDB request failed: ' + res.status);
         return await res.json();
@@ -914,7 +921,7 @@
         // Preload hero image for smoothness
         const img = new Image();
         img.src = BACKDROP_URL + heroMovie.backdrop_path;
-        img.onload = () => {
+        img.onload = img.onerror = () => {
           heroEl.style.backgroundImage = `url(${img.src})`;
           heroEl.classList.remove('skeleton');
 
@@ -923,7 +930,10 @@
           document.getElementById('heroButtons').classList.remove('hidden');
 
           document.getElementById('heroInfoBtn').onclick = () => openModal(heroMovie.id);
-          document.getElementById('heroBtn').onclick = () => openModal(heroMovie.id);
+          const heroBtn = document.getElementById('heroBtn');
+          heroBtn.dataset.movieId = String(heroMovie.id);
+          heroBtn.textContent = watchlist.some(m => m.id===heroMovie.id) ? 'Remove from My List' : 'Add to My List';
+          heroBtn.onclick = () => toggleWatchlist({id:heroMovie.id,title:heroMovie.title,poster_path:heroMovie.poster_path});
         }
       }
 
@@ -947,94 +957,105 @@
     }
 
     // Modal Logic
-    let currentModalMovie = null;
-
+    let detailRevision = 0;
+    let returnFocus;
     async function openModal(id) {
-      const modal = document.getElementById('modal');
+      if (!Number.isSafeInteger(id)) return;
+      const request = ++detailRevision;
+      const el = key => document.getElementById(key);
+      const modal = el('modal');
+      if (!modal.classList.contains('open')) returnFocus = document.activeElement;
       modal.classList.add('open');
+      modal.querySelector('.modal-content').scrollTop = 0;
+      modal.querySelector('.close-modal').focus();
       document.body.style.overflow = 'hidden';
-
-      // Reset Modal State
-      document.getElementById('modalHero').classList.add('skeleton');
-      document.getElementById('modalHero').style.backgroundImage = '';
-      document.getElementById('modalTitle').textContent = 'Loading...';
-      document.getElementById('modalMeta').innerHTML = '';
-      document.getElementById('modalOverview').textContent = '';
-      document.getElementById('modalProviders').innerHTML = '';
-      document.getElementById('modalCast').innerHTML = '';
-      document.getElementById('modalRecs').innerHTML = '';
-      document.getElementById('modalTrailer').innerHTML = '';
-
-      // Parallel Fetch Details
+      for (const key of ['modalMeta','modalOverview','modalProviders','modalCast','modalRecs','modalTrailer']) el(key).replaceChildren();
+      el('modalHero').style.backgroundImage = '';
+      el('modalHero').classList.add('skeleton');
+      el('modalTitle').textContent = 'Loading…';
+      const list = el('modalListBtn'), play = el('modalPlayBtn');
+      play.disabled = list.disabled = true;
+      play.onclick = list.onclick = null;
+      play.textContent = 'Checking trailer…';
       const [movie, cast, videos, providers, recs] = await Promise.all([
-        fetchData(`/movie/${id}?language=en-US`),
-        fetchData(`/movie/${id}/credits?language=en-US`),
-        fetchData(`/movie/${id}/videos?language=en-US`),
-        fetchData(`/movie/${id}/watch/providers?`),
-        fetchData(`/movie/${id}/recommendations?language=en-US&page=1`)
+        fetchData('/movie/'+id+'?language=en-US'),
+        fetchData('/movie/'+id+'/credits?language=en-US'),
+        fetchData('/movie/'+id+'/videos?language=en-US'),
+        fetchData('/movie/'+id+'/watch/providers'),
+        fetchData('/movie/'+id+'/recommendations?language=en-US&page=1')
       ]);
-
-      currentModalMovie = movie;
-
-      // Update UI
-      if (movie.backdrop_path) {
-        document.getElementById('modalHero').style.backgroundImage = `url(${BACKDROP_URL + movie.backdrop_path})`;
-        document.getElementById('modalHero').classList.remove('skeleton');
+      if (request !== detailRevision) return;
+      el('modalHero').classList.remove('skeleton');
+      if (!movie.title) {
+        el('modalTitle').textContent = 'Details unavailable';
+        el('modalOverview').textContent = 'Try again when your connection returns.';
+        play.textContent = 'Retry';
+        play.disabled = false;
+        play.onclick = () => openModal(id);
+        return;
       }
-
-      document.getElementById('modalTitle').textContent = movie.title;
-      document.getElementById('modalOverview').textContent = movie.overview;
-      document.getElementById('modalMeta').innerHTML = `
-        <span class="tag">${movie.release_date.split('-')[0]}</span>
-        <span class="tag">${movie.runtime} min</span>
-        <span>${Number.isFinite(movie.vote_average) ? movie.vote_average.toFixed(1) : '—'}/10</span>
-      `;
-
-      // Update Watchlist Button
-      const listBtn = document.getElementById('modalListBtn');
-      listBtn.onclick = () => toggleWatchlist({ id: movie.id, title: movie.title, poster_path: movie.poster_path });
-      updateListBtnState(movie.id);
-
-      // Providers
-      const flatrate = providers.results?.IN?.flatrate || providers.results?.US?.flatrate || [];
-      document.getElementById('modalProviders').innerHTML = flatrate.length ? flatrate.map(p =>
-        `<img class="provider-icon" src="${IMG_URL + p.logo_path}" title="${p.provider_name}">`
-      ).join('') : '<span style="color:#666">No streaming info available.</span>';
-
-      // Cast
-      document.getElementById('modalCast').innerHTML = cast.cast.slice(0, 6).map(c => `
-        <div class="cast-member">
-          <img src="${c.profile_path ? IMG_URL + c.profile_path : 'https://via.placeholder.com/100'}" loading="lazy">
-          <div>${c.name}</div>
-        </div>
-      `).join('');
-
-      // Recommendations (Recs)
-      if (recs.results) {
-        document.getElementById('modalRecs').innerHTML = recs.results.slice(0, 6).map(m => `
-            <div class="cast-member" style="cursor:pointer" onclick="openModal(${m.id})">
-               <img src="${m.poster_path ? IMG_URL + m.poster_path : 'https://via.placeholder.com/100'}" style="border-radius:6px">
-               <div style="font-size:0.8rem; margin-top:4px">${m.title}</div>
-            </div>
-         `).join('');
+      if(movie.backdrop_path) el('modalHero').style.backgroundImage='url("'+BACKDROP_URL+movie.backdrop_path+'")';
+      el('modalTitle').textContent = movie.title;
+      el('modalOverview').textContent = movie.overview || 'No synopsis available.';
+      for(const value of [movie.release_date?.slice(0,4), movie.runtime && movie.runtime+' min',
+        movie.vote_average > 0 && movie.vote_average.toFixed(1)+'/10']) {
+        if(!value) continue;
+        const tag = document.createElement('span');
+        tag.className = 'tag';
+        tag.textContent = value;
+        el('modalMeta').append(tag);
       }
-
-      // Trailer
-      const trailer = videos.results.find(v => v.type === "Trailer" && v.site === "YouTube");
-      if (trailer) {
-        document.getElementById('modalPlayBtn').onclick = () => {
-          document.getElementById('modalTrailer').innerHTML = `<iframe width="100%" height="400" src="https://www.youtube.com/embed/${trailer.key}?autoplay=1" frameborder="0" allowfullscreen style="border-radius:12px"></iframe>`;
-        };
+      list.disabled = false;
+      list.onclick = () => toggleWatchlist({id, title:movie.title, poster_path:movie.poster_path});
+      updateListBtnState(id);
+      const market = providers.results?.IN?.flatrate?.length ? 'IN' : 'US';
+      const options = providers.results?.[market]?.flatrate || [];
+      el('modalProviders').textContent = options.length ?
+        market+' · '+options.map(p=>p.provider_name).join(', ')+' · via JustWatch' : 'No subscription listings available.';
+      function peopleOrFilms(target, rows, clickable) {
+        const host = el(target);
+        if(!rows?.length) { host.textContent = 'No entries available.'; return; }
+        for(const item of rows.slice(0,6)) {
+          const tile = document.createElement(clickable?'button':'div');
+          tile.className='cast-member';
+          if(clickable) {
+            tile.onclick=()=>openModal(item.id);
+            tile.style.cssText='cursor:pointer;background:none;border:0;color:inherit';
+          }
+          const path = item.profile_path || item.poster_path;
+          if(path) {
+            const img = document.createElement('img');
+            img.loading = 'lazy'; img.alt = ''; img.src = IMG_URL+path;
+            tile.append(img);
+          }
+          const label = document.createElement('div');
+          label.textContent=item.name || item.title || 'Untitled';
+          tile.append(label);
+          host.append(tile);
+        }
       }
+      peopleOrFilms('modalCast',cast.cast,false);
+      peopleOrFilms('modalRecs',recs.results,true);
+      const trailer = videos.results?.find(v=>v.type==='Trailer' && v.site==='YouTube' && /^[\w-]{11}$/.test(v.key));
+      play.disabled = !trailer;
+      play.textContent = trailer ? 'Play trailer' : 'No trailer available';
+      if(trailer) play.onclick=()=>{
+        const frame=document.createElement('iframe');
+        frame.title=movie.title+' trailer';
+        frame.src='https://www.youtube-nocookie.com/embed/'+trailer.key+'?autoplay=1';
+        frame.style.cssText='width:100%;aspect-ratio:16/9;border:none;border-radius:12px';
+        frame.allowFullscreen=true;
+        el('modalTrailer').replaceChildren(frame);
+        frame.scrollIntoView({block:'nearest'});
+      };
     }
 
     function closeModal() {
-      const modal = document.getElementById('modal');
-      modal.classList.remove('open');
+      detailRevision++;
+      document.getElementById('modal').classList.remove('open');
       document.body.style.overflow = '';
-      setTimeout(() => {
-        document.getElementById('modalTrailer').innerHTML = ''; // Stop video playback
-      }, 300);
+      document.getElementById('modalTrailer').replaceChildren();
+      returnFocus?.focus();
     }
 
     document.getElementById('modal').addEventListener('click', (e) => {
@@ -1043,7 +1064,7 @@
     
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
-        closeModal();
+        if(document.getElementById("modal").classList.contains("open")) { closeModal(); return; }
         const search = document.getElementById('searchOverlay');
         if (search.classList.contains('active')) toggleSearch();
       }
@@ -1054,6 +1075,7 @@
       const overlay = document.getElementById('searchOverlay');
       overlay.classList.toggle('active');
       if (overlay.classList.contains('active')) document.getElementById('searchInput').focus();
+      else document.getElementById('open-search').focus();
     }
 
     let searchTimeout, revision = 0, films = [];

@@ -1,69 +1,32 @@
-# 🎬 FlixOrbit
+# FlixOrbit
 
-## Find a particular release
+Movie discovery in a single HTML page. Browse weekly trends, top-rated movies, action and comedy or keep a watchlist in the current browser.
 
-Open search, type at least two characters and optionally enter the original release year. Try **Dune** with 1984 and 2021. The year filter runs on TMDB. Rating and date sorts work on the first returned page and reuse the current response. Switching back to relevance restores provider order.
+## Find a release
 
-For a regression check, change titles rapidly on a throttled connection. Only the newest query should populate the grid. Client-side TMDB configuration is visible to browsers. Use a restricted backend proxy for private credentials.
+Search a movie title with two or more characters. Try Dune with 1984 and 2021. TMDB filters by original release year. Rating and release-date sorts apply to the first returned page and reuse the same results. Choosing relevance restores provider order.
 
-FlixOrbit is a lightweight, frontend-only movie discovery web app built using plain HTML, CSS, and JavaScript.  
-It uses the TMDB API to let users explore popular movies, view detailed information, watch trailers, browse cast, and check OTT availability — all in a clean dark-themed UI.
+Open a movie for the synopsis, available metadata, cast and related titles. Streaming listings prefer India and fall back to the US, with the market shown. Availability is supplied by JustWatch through TMDB. A YouTube trailer loads only after you request it. Escape closes details first and search second.
 
-This project is focused on **UI/UX, API integration, and real-world frontend behavior**, not frameworks.
+## Start locally
 
-## 🚀 Live Demo
-
-👉 https://flixorbit.netlify.app/
-
----
-
-## ✨ Features
-
-- Infinite scrolling popular movies
-- Movie search with smart suggestions (movies + actors)
-- Detailed movie view with:
-  - Overview, runtime, budget, revenue
-  - Cast list with actor profiles
-  - Embedded YouTube trailer (privacy-safe)
-- OTT availability display with clickable app icons  
-  (Netflix, Prime Video, Disney+, Hotstar, etc.)
-- Actor detail pages with biography
-- Smooth hover animations and dark UI
-- Keyboard support (ESC to close overlays)
-- Fully responsive (desktop & mobile)
-
----
-
-## 🛠 Tech Stack
-
-- HTML5
-- CSS3 (Flexbox & Grid)
-- Vanilla JavaScript (ES6+)
-- TMDB API
-- Deployed on Netlify
-
-> No frameworks. No build tools. No libraries.
-
----
-
-## 🔑 API Usage
-
-This project uses the **TMDB API** for movie data.
-
-- API key is used on the client side (acceptable for demo/portfolio projects)
-- The key is read-only and rate-limited
-- No user data or write operations are involved
-
-For production-scale apps, a backend proxy would be required.
-
----
-
-## 📦 Installation (Local)
-
-No installation or build steps required.
-
-```bash
-git clone https://github.com/your-username/flixorbit.git
+```sh
+git clone https://github.com/suryaprabhaz/flixorbit.git
 cd flixorbit
-open index.html
-or run a simple local if needed
+python -m http.server 8000 --bind 127.0.0.1
+```
+
+Visit http://127.0.0.1:8000. There is no bundler or runtime framework. The browser needs network access for artwork and catalog requests. Use the GitHub Pages workflow to deploy the static page from main.
+
+## Verification
+
+- Switch titles rapidly under a throttled connection. Only the last request should populate the grid.
+- Open a movie without a trailer, then another with one. Confirm that controls reflect the current film.
+- Use Tab and Enter on a result. Try the watchlist action separately from opening details.
+- Reload after changing My List. Browsers that block storage keep changes only for the visit.
+
+## Data and limitations
+
+Search terms go to TMDB. Watchlist entries stay in the browser. The public demo configuration is visible in page source. Never embed private credentials. Use a server-side integration for private keys. See [security guidance](SECURITY.md).
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. Movie artwork and provider data belong to their respective owners. Source code is distributed under the [MIT license](LICENSE).
